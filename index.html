@@ -14,6 +14,10 @@
   #help{position:fixed;left:10px;bottom:10px;color:#fff;font-size:12.5px;background:rgba(20,22,18,.66);
         padding:9px 12px;border-radius:9px;line-height:1.55;max-width:340px}
   #help b{color:#ffd9a0}
+  #mhelp{display:none;position:fixed;left:10px;bottom:10px;color:#fff;font-size:12px;
+         background:rgba(20,22,18,.66);padding:8px 11px;border-radius:9px;line-height:1.5;max-width:78vw}
+  #mhelp b{color:#ffd9a0}
+  #btnMore{display:none}
   #legend{position:fixed;right:10px;top:56px;display:none;color:#fff;font-size:12.5px;
           background:rgba(20,22,18,.86);padding:10px 13px;border-radius:9px;line-height:1.6;
           width:330px;max-height:calc(100vh - 130px);overflow-y:auto;z-index:20}
@@ -29,12 +33,16 @@
   @media (max-width:820px){
     #hud{gap:6px}
     #hud .t{font-size:12.5px;flex-basis:100%;margin-bottom:2px}
-    button{padding:7px 10px;font-size:12.5px}
+    button{padding:9px 12px;font-size:13px;min-height:38px}
+    #hud button.sec{display:none}                 /* на телефоне список видов спрятан под кнопку */
+    #hud.more button.sec{display:inline-block}
+    #btnMore{display:inline-block}
     #help{display:none}
-    #legend{font-size:11px;max-width:56vw;padding:8px 10px;line-height:1.5}
+    #mhelp{display:block}
+    #legend{font-size:12.5px;max-width:82vw;padding:9px 11px;line-height:1.5}
   }
   @media (max-width:520px){
-    #legend{max-width:74vw}
+    #legend{max-width:88vw}
   }
 </style></head><body>
 <canvas id="c"></canvas>
@@ -53,9 +61,12 @@
   <button data-v="sever" class="sec">С севера</button>
   <button id="btnTips">Подсказки</button>
   <button id="btnLegend" class="off">Легенда</button>
+  <button id="btnMore">Ещё виды</button>
 </div>
 <div id="help"><b>Мышь</b> — тащить, чтобы обойти полуостров; <b>колесо</b> — приблизить; <b>правая кнопка</b> (или Shift и тащить) и клавиши <b>W A S D</b> — сдвинуть камеру вперёд-назад и вбок.
 Кнопки сверху — готовые точки обзора. <b>Значки «?»</b> на объектах — нажми, чтобы узнать, что это.</div>
+<div id="mhelp"><b>Один палец</b> — поворот, <b>два пальца</b> — приближение и сдвиг.
+Кнопка <b>«Ещё виды»</b> — готовые точки обзора, <b>«?»</b> — нажми, чтобы узнать, что это.</div>
 <div id="tip"><div class="t"></div><div class="d"></div></div>
 <div id="legend">
   <div class="h"><span>Что уже есть на полуострове</span><span id="legendX" class="x" title="Закрыть">&times;</span></div>
@@ -2118,12 +2129,27 @@ function lakePoly() {
       tipEl.style.top = Math.max(8, Math.min(py - h - 16, window.innerHeight - h - 8)) + 'px';
     }
     var ray = new THREE.Raycaster();
+    var _pv = new THREE.Vector3();
     function pick(px, py) {
+      // 1) точное попадание лучом (мышь)
       ray.setFromCamera(new THREE.Vector2(
         (px / window.innerWidth) * 2 - 1,
         -(py / window.innerHeight) * 2 + 1), camera);
       var hit = ray.intersectObjects(tips.children, false);
-      return hit.length ? hit[0].object : null;
+      if (hit.length) return hit[0].object;
+      // 2) пальцем в значок «?» (≈15 px) не попасть: берём ближайший в радиусе
+      var R = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) ? 44 : 22;
+      var best = null, bestD = R * R;
+      for (var i = 0; i < tips.children.length; i++) {
+        var sp = tips.children[i];
+        _pv.copy(sp.position).project(camera);
+        if (_pv.z > 1) continue;                                  // за камерой
+        var sx = (_pv.x * 0.5 + 0.5) * window.innerWidth;
+        var sy = (-_pv.y * 0.5 + 0.5) * window.innerHeight;
+        var q = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+        if (q < bestD) { bestD = q; best = sp; }
+      }
+      return best;
     }
     var downAt = null;
     canvas.addEventListener('pointerdown', function (e) { downAt = { x: e.clientX, y: e.clientY }; });
@@ -2155,6 +2181,13 @@ function lakePoly() {
     if (btnLegend && legendBox) btnLegend.addEventListener('click', function () {
       legendBox.classList.toggle('on');
       legendSync();
+    });
+
+    var btnMore = document.getElementById('btnMore');
+    var hudBox = document.getElementById('hud');
+    if (btnMore && hudBox) btnMore.addEventListener('click', function () {
+      var on = hudBox.classList.toggle('more');
+      btnMore.textContent = on ? 'Скрыть виды' : 'Ещё виды';
     });
     if (legendX && legendBox) legendX.addEventListener('click', function () {
       legendBox.classList.remove('on');
@@ -2814,7 +2847,12 @@ function lakePoly() {
     want.r = v.r; want.theta = v.theta; want.phi = v.phi;
   }
 
-  var pointers = {}, lastDist = 0;
+  var pointers = {}, lastDist = 0, lastMid = null;
+  function pMid() {
+    var sx = 0, sy = 0, n = 0;
+    for (var id in pointers) { sx += pointers[id].x; sy += pointers[id].y; n++; }
+    return n ? { x: sx / n, y: sy / n } : null;
+  }
   function pCount() { var k = 0; for (var id in pointers) k++; return k; }
   function pDist() {
     var ids = [];
@@ -2828,15 +2866,24 @@ function lakePoly() {
     if (pCount() === 1) { drag = true; lx = e.clientX; ly = e.clientY; }
     if (e.button === 2 || e.shiftKey) { pan = true; drag = false; }
     lastDist = pDist();
+    lastMid = pCount() >= 2 ? pMid() : null;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { }
   });
   canvas.addEventListener('pointermove', function (e) {
     if (!pointers[e.pointerId]) return;
     pointers[e.pointerId].x = e.clientX; pointers[e.pointerId].y = e.clientY;
-    if (pCount() >= 2) {
+    if (pCount() >= 2) {                        // два пальца: щипок — приближение, движение — сдвиг
       var d = pDist();
       if (lastDist && d > 0) want.r = Math.max(25, Math.min(900, want.r * lastDist / d));
       lastDist = d;
+      var mid = pMid();
+      if (mid && lastMid) {
+        var mx = mid.x - lastMid.x, mz = mid.y - lastMid.y;
+        var sm = view.r * 0.0018;
+        want.target.x += (-Math.cos(view.theta) * mx - Math.sin(view.theta) * mz) * sm;
+        want.target.z += (Math.sin(view.theta) * mx - Math.cos(view.theta) * mz) * sm;
+      }
+      lastMid = mid;
       return;
     }
     if (pan) {                                     // сдвиг камеры вбок / вперёд-назад
@@ -2856,7 +2903,9 @@ function lakePoly() {
   function upPointer(e) {
     delete pointers[e.pointerId];
     lastDist = pDist();
+    lastMid = pCount() >= 2 ? pMid() : null;
     drag = pCount() > 0;
+    if (drag) { for (var id in pointers) { lx = pointers[id].x; ly = pointers[id].y; } }   // чтобы после щипка не было рывка
     if (pCount() === 0) pan = false;
     try { canvas.releasePointerCapture(e.pointerId); } catch (err) { }
   }
@@ -2872,7 +2921,15 @@ function lakePoly() {
   }, { passive: false });
 
   document.querySelectorAll('[data-v]').forEach(function (b) {
-    b.addEventListener('click', function () { goto(b.getAttribute('data-v')); });
+    b.addEventListener('click', function () {
+      goto(b.getAttribute('data-v'));
+      var hh = document.getElementById('hud');                  // на телефоне список видов сворачиваем
+      if (hh && hh.classList.contains('more')) {
+        hh.classList.remove('more');
+        var bm = document.getElementById('btnMore');
+        if (bm) bm.textContent = 'Ещё виды';
+      }
+    });
   });
   var btnLabels = document.getElementById('btnLabels');
   if (btnLabels) btnLabels.addEventListener('click', function () {
