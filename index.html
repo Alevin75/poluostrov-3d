@@ -14,10 +14,19 @@
   #help{position:fixed;left:10px;bottom:10px;color:#fff;font-size:12.5px;background:rgba(20,22,18,.66);
         padding:9px 12px;border-radius:9px;line-height:1.55;max-width:340px}
   #help b{color:#ffd9a0}
-  #mhelp{display:none;position:fixed;left:10px;bottom:10px;color:#fff;font-size:12px;
-         background:rgba(20,22,18,.66);padding:8px 11px;border-radius:9px;line-height:1.5;max-width:78vw}
+  #mhelp{display:none;color:#fff;font-size:12px;background:rgba(20,22,18,.72);
+         padding:6px 9px;border-radius:8px;line-height:1.45;flex-basis:100%;max-width:430px}
   #mhelp b{color:#ffd9a0}
   #btnMore{display:none}
+  #pad{display:none;position:fixed;right:10px;bottom:10px;grid-template-columns:repeat(3,46px);
+       grid-template-rows:repeat(3,46px);gap:6px;z-index:55;touch-action:none}
+  #zoom{display:none;position:fixed;right:10px;bottom:168px;grid-template-columns:46px 46px;gap:6px;
+        z-index:55;touch-action:none}
+  #pad button,#zoom button{pointer-events:auto;width:46px;height:46px;border:0;padding:0;border-radius:12px;
+        font-size:19px;font-weight:700;line-height:1;background:rgba(20,22,18,.72);color:#fff;
+        box-shadow:0 2px 8px rgba(0,0,0,.35);-webkit-user-select:none;user-select:none}
+  #pad button.on{background:#2f6b4f}
+  #pad .up{grid-area:1/2}#pad .left{grid-area:2/1}#pad .right{grid-area:2/3}#pad .down{grid-area:3/2}
   #legend{position:fixed;right:10px;top:56px;display:none;color:#fff;font-size:12.5px;
           background:rgba(20,22,18,.86);padding:10px 13px;border-radius:9px;line-height:1.6;
           width:330px;max-height:calc(100vh - 130px);overflow-y:auto;z-index:20}
@@ -40,10 +49,16 @@
     #help{display:none}
     #mhelp{display:block}
     #tip{left:8px;right:8px;bottom:8px;max-width:none;font-size:13.5px;line-height:1.45}
+    #pad{display:grid}                          /* экранные стрелки полёта */
+    #zoom{display:grid}                         /* «＋ / −» вместо колеса */
     #legend{font-size:12.5px;max-width:82vw;padding:9px 11px;line-height:1.5}
   }
   @media (max-width:520px){
     #legend{max-width:88vw}
+  }
+  @media (pointer:coarse){                      /* планшет с пальцем, но без клавиатуры */
+    #pad{display:grid}
+    #zoom{display:grid}
   }
 </style></head><body>
 <canvas id="c"></canvas>
@@ -63,11 +78,21 @@
   <button id="btnTips">Подсказки</button>
   <button id="btnLegend" class="off">Легенда</button>
   <button id="btnMore">Ещё виды</button>
+  <span id="mhelp"><b>Один палец</b> — поворот, <b>два</b> — приближение и сдвиг,
+<b>стрелки справа</b> — полёт, <b>«＋/−»</b> — приближение, <b>«?»</b> — что это.</span>
 </div>
 <div id="help"><b>Мышь</b> — тащить, чтобы обойти полуостров; <b>колесо</b> — приблизить; <b>правая кнопка</b> (или Shift и тащить) и клавиши <b>W A S D</b> или <b>стрелки</b> — сдвинуть камеру вперёд-назад и вбок (клавишу держать).
 Кнопки сверху — готовые точки обзора. <b>Значки «?»</b> на объектах — нажми, чтобы узнать, что это.</div>
-<div id="mhelp"><b>Один палец</b> — поворот, <b>два пальца</b> — приближение и сдвиг.
-Кнопка <b>«Ещё виды»</b> — готовые точки обзора, <b>«?»</b> — нажми, чтобы узнать, что это.</div>
+<div id="pad">
+  <button class="up" data-k="w" aria-label="вперёд">↑</button>
+  <button class="left" data-k="a" aria-label="влево">←</button>
+  <button class="right" data-k="d" aria-label="вправо">→</button>
+  <button class="down" data-k="s" aria-label="назад">↓</button>
+</div>
+<div id="zoom">
+  <button id="zoomIn" aria-label="приблизить">＋</button>
+  <button id="zoomOut" aria-label="отдалить">−</button>
+</div>
 <div id="tip"><div class="t"></div><div class="d"></div></div>
 <div id="legend">
   <div class="h"><span>Что уже есть на полуострове</span><span id="legendX" class="x" title="Закрыть">&times;</span></div>
@@ -2120,10 +2145,15 @@ function lakePoly() {
 
     var tipEl = document.getElementById('tip');
     var mhelpEl = document.getElementById('mhelp');
+    var padEl = document.getElementById('pad'), zoomEl = document.getElementById('zoom');
     function narrow() { return window.innerWidth <= 820; }   // телефон / узкое окно
+    function hintHide() { if (mhelpEl) mhelpEl.style.display = 'none'; }
     function hideTip() {
       if (tipEl) tipEl.style.display = 'none';
-      if (mhelpEl) mhelpEl.style.display = '';               // вернуть подсказку про пальцы
+      // подсказка про пальцы возвращается, только если её не убрал первый жест (mhelp.dataset.done)
+      if (mhelpEl && !mhelpEl.dataset.done) mhelpEl.style.display = '';
+      if (padEl) padEl.style.display = '';
+      if (zoomEl) zoomEl.style.display = '';
     }
     function showTip(t, px, py) {
       if (!tipEl) return;
@@ -2133,7 +2163,9 @@ function lakePoly() {
       if (narrow()) {                                        // на телефоне — плашка снизу, над большим пальцем
         tipEl.style.left = '8px'; tipEl.style.right = '8px';
         tipEl.style.top = 'auto'; tipEl.style.bottom = '8px';
-        if (mhelpEl) mhelpEl.style.display = 'none';
+        hintHide();
+        if (padEl) padEl.style.display = 'none';             // плашка не должна закрывать стрелки
+        if (zoomEl) zoomEl.style.display = 'none';
         return;
       }
       tipEl.style.left = 'auto'; tipEl.style.right = 'auto'; tipEl.style.bottom = 'auto';
@@ -2202,6 +2234,54 @@ function lakePoly() {
       var on = hudBox.classList.toggle('more');
       btnMore.textContent = on ? 'Скрыть виды' : 'Ещё виды';
     });
+
+    // экранные стрелки на телефоне: то же самое, что клавиши W A S D на компьютере
+    var padBtns = document.querySelectorAll('#pad [data-k]');
+    var padDown = false;
+    function padRelease() {                       // отпускание ловим и на самой кнопке, и на всём окне
+      if (!padDown) return;
+      padDown = false;
+      for (var pi = 0; pi < padBtns.length; pi++) {
+        keys[padBtns[pi].getAttribute('data-k')] = false;
+        padBtns[pi].classList.remove('on');
+      }
+    }
+    for (var pj = 0; pj < padBtns.length; pj++) (function (b) {
+      var k = b.getAttribute('data-k');
+      b.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); padDown = true; keys[k] = true; b.classList.add('on');
+      });
+      b.addEventListener('pointerup', padRelease);
+      b.addEventListener('pointercancel', padRelease);
+      b.addEventListener('pointerleave', padRelease);
+      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    })(padBtns[pj]);
+    window.addEventListener('pointerup', padRelease);
+    window.addEventListener('pointercancel', padRelease);
+    window.addEventListener('touchend', padRelease);
+    window.addEventListener('touchcancel', padRelease);
+    window.addEventListener('blur', padRelease);
+    // «＋ / −» вместо колеса мыши (нажать и держать — приближает плавно)
+    function holdZoom(btn, k) {
+      if (!btn) return;
+      var t = null;
+      function step() { want.r = Math.max(25, Math.min(900, want.r * k)); }
+      function stop() { if (t) { clearInterval(t); t = null; } }
+      btn.addEventListener('pointerdown', function (e) {
+        e.preventDefault(); step(); stop();
+        t = setInterval(step, 120);
+        setTimeout(stop, 6000);                   // страховка: дольше 6 с подряд не приближаем
+      });
+      btn.addEventListener('pointerleave', stop);
+      btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      window.addEventListener('pointerup', stop);
+      window.addEventListener('pointercancel', stop);
+      window.addEventListener('touchend', stop);
+      window.addEventListener('touchcancel', stop);
+      window.addEventListener('blur', stop);
+    }
+    holdZoom(document.getElementById('zoomIn'), 0.88);
+    holdZoom(document.getElementById('zoomOut'), 1.14);
     if (legendX && legendBox) legendX.addEventListener('click', function () {
       legendBox.classList.remove('on');
       legendSync();
@@ -2874,7 +2954,13 @@ function lakePoly() {
     var dx = ids[0].x - ids[1].x, dy = ids[0].y - ids[1].y;
     return Math.sqrt(dx * dx + dy * dy);
   }
+  function hintOff() {                                    // убрать подсказку про пальцы
+    var mh0 = document.getElementById('mhelp');
+    if (mh0 && !mh0.dataset.done) { mh0.dataset.done = '1'; mh0.style.display = 'none'; }
+  }
+  setTimeout(function () { if (window.innerWidth <= 820) hintOff(); }, 15000);   // или сама через 15 с
   canvas.addEventListener('pointerdown', function (e) {
+    if (window.innerWidth <= 820) hintOff();              // первый жест по карте — и она больше не нужна
     pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
     if (pCount() === 1) { drag = true; lx = e.clientX; ly = e.clientY; }
     if (e.button === 2 || e.shiftKey) { pan = true; drag = false; }
